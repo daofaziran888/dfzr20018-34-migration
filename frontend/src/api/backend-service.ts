@@ -95,9 +95,6 @@ export async function traceEntryChain(
 }
 
 /** 全链路完整性校验：检查所有三条业务链路的跨模块引用是否都有效 */
-export async function checkChains(): Promise<{
-  [variety: string]: { entries: number; errors: string[]; status: string }
-  _summary: { total_chains: number; total_errors: number; all_valid: boolean }
-}> {
+export async function checkChains(): Promise<Record<string, any>> {
   return await fetchJson('/api/chains/check')
 }

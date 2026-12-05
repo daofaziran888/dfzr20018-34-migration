@@ -75,3 +75,49 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 仓批编号迁移过渡（JK-12 同号场景）
+
+旧约定用仓储「登记编号」文本关联采购，合作库同号会重复。种子数据内置了完整切换场景：
+
+- 仓储 `#4` 东库 `BATCH-EAST-JK12`（旧登记号 `JK-12`，原采购明确要东库旧单，已确认 500kg）；
+- 仓储 `#5` 西库 `BATCH-WEST-JK12`（2026-12-03 近日补录的同号货，300kg，独立实体）；
+- 采购 `#4` `PURC-JK12-EAST-01` 为先前已确认的东库旧单，保留 `原登记文本=JK-12` 与 `货物快照`，
+  核定指向稳定实体 `BATCH-EAST-JK12`，由过渡凭据 `TC-JK12-EAST-0001` 承接 120kg 已承诺提货；
+- 采购 `#5` `PURC-JK12-DRAFT-05` 是切换期间只填裸 `JK-12` 的在途草稿。
+
+领域逻辑集中在 `backend/app/services/migration.py`，路由在 `backend/app/routers/migration.py`
+（先于通用资源路由注册），前端控制台为侧边栏「仓批迁移」（路由 `/migration`，
+`frontend/src/views/MigrationConsole.vue`）。核心不变量：
+
+1. **唯一可辨才自动迁移**：旧文本只命中一个仓批时按 `unique_number` 核定到实际实体；
+   命中多个且无库别/凭据/既有指向依据时，创建冻结候选快照的「消歧请求」，**绝不默认第一条**。
+2. **凭据仓库作用域**：过渡凭据绑定 `旧文本 + 稳定仓批实体 + 库别`；西库不得借用东库凭据
+   （跨用返回 409 `credential_scope_violation`）；采购下达消费凭据并写台账，支持幂等键重放。
+3. **改号不改写历史**：`更正登记号` 只更新仓储文本与变更史；已确认订单的原登记文本、
+   当时货物快照、稳定核定指向，以及未消歧请求的冻结候选分别保留。
+4. **同单重提不多占货**：下达在单事务内完成「解析→快照→核定→占用→消费凭据→审计」；
+   相同幂等键或同一已核发订单重放返回 `deduplicated=true`，不重复占用/消费。
+5. **无法辨认可从原草稿继续**：消歧请求核定候选后可 `continue_issue` 直接续办关联草稿；
+   每次解析/改号/消费/核发都在审计事件中记录当次具体实体与依据，支持历史部署回查。
+
+主要接口（请求体兼容中英文键名）：
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET/POST /api/migration/mode` | 切换引用模式 `legacy`/`dual`/`new` |
+| `GET /api/migration/overview` | 模式、计数、同号组、凭据、开放请求、最近事件 |
+| `GET /api/migration/resolve?reference=JK-12` | 只解析不落库（预览） |
+| `POST /api/migration/resolve` | 解析并在歧义时创建/复用消歧请求、写审计 |
+| `GET /api/migration/batches` | 仓批实体与同号分组、凭据绑定 |
+| `GET/POST /api/migration/credentials`、`GET/POST .../{id}/consume` | 过渡凭据列表/签发/消费 |
+| `GET /api/migration/requests`、`GET .../{id}`、`POST .../{id}/resolve`、`POST .../{id}/cancel` | 消歧请求与核定（可 `continue_issue` 续草稿） |
+| `POST /api/migration/warehouse/{id}/correct-number`（别名 `/api/warehouse/{id}/correct-registration`） | 更正登记号并留痕 |
+| `POST /api/migration/submissions` | 新旧入口统一提交（`action=draft/submit/issue`，支持 `order_id` 或内联 `draft`、`idempotency_key`） |
+| `POST /api/migration/purchase/{id}/submit|issue|withdraw` | 已有采购单的迁移感知提交/下达/撤回 |
+| `GET /api/migration/orders/{id}/reference` | 订单旧约定参考档案（原文本/快照/指向/事件） |
+| `GET /api/migration/events`（别名 `/api/migration/audit`、`/api/warehouse/migration-events`） | 审计台账 |
+
+通用 `POST /api/purchase` 与 `POST /api/purchase/{id}/actions`（`提交确认`/`下达订单`/`撤回记录`）
+也已接入同一迁移引擎：裸同号下达会返回 `ok:false` 并提示消歧请求编号，订单保留草稿。
+

@@ -19,6 +19,7 @@ class BaseModuleService:
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
     CROSS_REF_FIELDS: list[str] = []  # Fields whose values should be validated as cross-refs
+    PRESERVE_FIELDS: list[str] = []  # 非列表字段但需要随登记持久化的领域扩展字段
 
     def list_entries(
         self,
@@ -82,6 +83,10 @@ class BaseModuleService:
         # Save cross-reference fields that are not in LIST_FIELDS
         for field, target_module in store.get_cross_ref_targets(self.MODULE).items():
             if field not in entry and field in values:
+                entry[field] = values[field]
+        # 领域扩展字段（如迁移过渡的幂等键、库别意向、凭据编号）原样保留
+        for field in self.PRESERVE_FIELDS:
+            if field not in entry and field in values and values.get(field) is not None:
                 entry[field] = values[field]
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True

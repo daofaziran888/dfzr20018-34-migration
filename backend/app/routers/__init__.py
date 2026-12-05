@@ -1,6 +1,8 @@
-"""业务路由汇总：所有模块共用一套资源路由，由领域服务完成分派。"""
-from __future__ import annotations
+"""业务路由汇总。
 
-from app.routers import resource
+迁移过渡路由包含 /api/migration/** 与 /api/warehouse 下的迁移专用路径，
+必须排在通用资源路由之前注册，避免 /api/{module}/{entry_id} 动态路由抢先匹配。
+"""
+from app.routers import migration, resource
 
-ROUTERS = [resource]
+ROUTERS = [migration, resource]

@@ -11,12 +11,15 @@ class WarehouseService(BaseModuleService):
     MODULE = "warehouse"
     ENTITY = "入库记录"
     OPERATION_TERM = "登记入库"
-    LIST_FIELDS = ["批次编号", "入库数量", "仓储条件", "入库日期", "登记编号", "负责人", "生效版本", "备注说明"]
+    LIST_FIELDS = ["批次编号", "入库数量", "仓储条件", "入库日期", "登记编号", "负责人", "生效版本", "备注说明",
+                   "所属仓库", "仓批实体号"]
     REQUIRED_FIELDS = ["批次编号", "入库数量", "仓储条件"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"登记入库": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
     ACTION_HOLD = None
+    # 迁移过渡扩展字段：合作库别、稳定仓批实体号、改号史等随登记持久化
+    PRESERVE_FIELDS = ["仓库名称", "迁移状态", "更正前登记编号", "登记号变更历史", "关联检测报告"]
 
     def _validate_entry(self, values: dict[str, Any]) -> list[str]:
         errors = []
